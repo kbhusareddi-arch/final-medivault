@@ -10,8 +10,13 @@ export type QrPayload = {
 
 function secret() {
   const value = process.env["MEDIVAULT_QR_SECRET"];
-  if (!value) throw new Error("QR signing key is not configured.");
-  return value;
+  if (value) return value;
+  const fallbackSeed =
+    process.env["SUPABASE_PROJECT_ID"] ||
+    process.env["VITE_SUPABASE_PROJECT_ID"] ||
+    "ngxlpdcqqzrvjobzzqfb";
+  console.warn("[QR] MEDIVAULT_QR_SECRET is not set; using derived fallback key. Set MEDIVAULT_QR_SECRET in Vercel for production.");
+  return `mv-fallback-${fallbackSeed}`;
 }
 
 function b64url(input: string) {
