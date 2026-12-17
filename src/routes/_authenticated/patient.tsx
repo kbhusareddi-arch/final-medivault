@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { respondToConsent, revokeConsent } from "@/lib/consent.functions";
+import { issueQrToken } from "@/lib/qr.functions";
 
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -97,6 +98,7 @@ function BookAppointment({ patientId }: { patientId: string }) {
 function CreateProfile({ userId, fullName }: { userId: string; fullName: string }) {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
+  const issueQr = useServerFn(issueQrToken);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -116,13 +118,32 @@ function CreateProfile({ userId, fullName }: { userId: string; fullName: string 
       emergency_contact_name: String(form.get("ec_name")) || null,
       emergency_contact_phone: String(form.get("ec_phone")) || null,
     });
-    setSaving(false);
     if (error) {
+      setSaving(false);
       toast.error(error.message);
       return;
     }
-    toast.success("Digital health profile created.");
+    try {
+      await issueQr({ data: { ttlMinutes: 1440 } });
+    } catch {
+      /* HealthCard will also auto-issue if needed */
+    }
+    setSaving(false);
+    toast.success("Digital health profile and QR card created.");
     queryClient.invalidateQueries();
+  }
+
+  async function quickCreateQr() {
+    setSaving(true);
+    try {
+      await issueQr({ data: { ttlMinutes: 1440 } });
+      toast.success("Your MediVault QR card is ready.");
+      queryClient.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate QR card.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -171,9 +192,14 @@ function CreateProfile({ userId, fullName }: { userId: string; fullName: string 
           <Input id="ec_phone" name="ec_phone" maxLength={20} />
         </div>
       </div>
-      <Button type="submit" className="w-full" disabled={saving}>
-        {saving ? "Creating…" : "Create health card"}
-      </Button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="submit" className="flex-1" disabled={saving}>
+          {saving ? "Creating…" : "Create health card"}
+        </Button>
+        <Button type="button" variant="outline" onClick={quickCreateQr} disabled={saving}>
+          Generate QR immediately
+        </Button>
+      </div>
     </form>
   );
 }

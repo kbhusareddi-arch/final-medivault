@@ -13,15 +13,37 @@ export const issueQrToken = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { signQrToken } = await import("./qr.server");
-    const { data: patient, error } = await context.supabase
+    const { randomUUID } = await import("crypto");
+
+    let { data: patient, error } = await context.supabase
       .from("patients")
       .select("id, patient_uid, emergency_mode")
       .eq("user_id", context.userId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (!patient) throw new Error("Create your health profile first.");
 
-    const { randomUUID } = await import("crypto");
+    // Auto-provision a patient health card record if the user doesn't have one yet
+    // so every registered user gets a unique QR code immediately.
+    if (!patient) {
+      const { data: profile } = await context.supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", context.userId)
+        .maybeSingle();
+      const uid = `MV-${new Date().getFullYear()}-${randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+      const { data: created, error: createError } = await context.supabase
+        .from("patients")
+        .insert({
+          user_id: context.userId,
+          patient_uid: uid,
+          full_name: profile?.full_name?.trim() || "MediVault Member",
+        })
+        .select("id, patient_uid, emergency_mode")
+        .single();
+      if (createError) throw new Error(createError.message);
+      patient = created;
+    }
+
     const expiresAt = Date.now() + data.ttlMinutes * 60_000;
     const token = signQrToken({
       pid: patient.id,
